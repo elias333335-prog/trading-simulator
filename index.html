@@ -1,0 +1,852 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TradeSim — Trading mit Spielgeld</title>
+<style>
+  :root{
+    --bg:#0b0f17;
+    --bg-soft:#10151f;
+    --panel:#141b27;
+    --panel-2:#1a2333;
+    --border:#243044;
+    --text:#eef3f8;
+    --text-dim:#8ba0b8;
+    --green:#26d690;
+    --green-soft:rgba(38,214,144,0.12);
+    --red:#ff5470;
+    --red-soft:rgba(255,84,112,0.12);
+    --accent:#5b8cff;
+    --gold:#ffc857;
+    font-family:'Segoe UI',system-ui,-apple-system,sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  body{
+    background:
+      radial-gradient(circle at 10% -10%, rgba(91,140,255,0.12) 0%, transparent 40%),
+      radial-gradient(circle at 90% 0%, rgba(38,214,144,0.10) 0%, transparent 40%),
+      var(--bg);
+    color:var(--text);
+    min-height:100vh;
+    padding-bottom:40px;
+  }
+  header{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    padding:18px 28px;
+    border-bottom:1px solid var(--border);
+    background:rgba(16,21,31,0.7);
+    backdrop-filter:blur(6px);
+    position:sticky;
+    top:0;
+    z-index:20;
+    flex-wrap:wrap;
+    gap:12px;
+  }
+  .brand{
+    display:flex;
+    align-items:center;
+    gap:10px;
+    font-weight:800;
+    font-size:1.25rem;
+  }
+  .brand span.dot{
+    width:10px;height:10px;border-radius:50%;
+    background:var(--green);
+    box-shadow:0 0 12px var(--green);
+  }
+  .balance-box{
+    display:flex;
+    align-items:center;
+    gap:14px;
+    background:var(--panel);
+    border:1px solid var(--border);
+    border-radius:14px;
+    padding:10px 18px;
+  }
+  .balance-box .label{font-size:0.7rem;color:var(--text-dim);text-transform:uppercase;letter-spacing:0.5px;}
+  .balance-box .amount{font-size:1.3rem;font-weight:800;color:var(--green);}
+  .balance-box .equity{font-size:0.75rem;color:var(--text-dim);margin-top:2px;}
+  .reload-btn{
+    background:linear-gradient(135deg,var(--accent),#3a63d8);
+    color:#fff;
+    border:none;
+    padding:10px 18px;
+    border-radius:12px;
+    font-weight:700;
+    cursor:pointer;
+    font-size:0.9rem;
+    transition:transform .15s ease, box-shadow .15s ease;
+  }
+  .reload-btn:hover{transform:translateY(-1px);box-shadow:0 8px 20px rgba(91,140,255,0.35);}
+
+  .layout{
+    max-width:1400px;
+    margin:24px auto;
+    padding:0 24px;
+    display:grid;
+    grid-template-columns:300px 1fr 360px;
+    gap:20px;
+  }
+  @media (max-width:1100px){
+    .layout{grid-template-columns:1fr;}
+  }
+
+  .panel{
+    background:var(--panel);
+    border:1px solid var(--border);
+    border-radius:18px;
+    padding:18px;
+  }
+  .panel h3{
+    font-size:0.95rem;
+    margin-bottom:14px;
+    color:var(--text-dim);
+    text-transform:uppercase;
+    letter-spacing:0.5px;
+    font-weight:700;
+  }
+
+  .cat-tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px;}
+  .cat-tabs button{
+    background:var(--panel-2);
+    border:1px solid var(--border);
+    color:var(--text-dim);
+    padding:6px 12px;
+    border-radius:999px;
+    font-size:0.75rem;
+    font-weight:600;
+    cursor:pointer;
+  }
+  .cat-tabs button.active{background:var(--accent);color:#fff;border-color:var(--accent);}
+  .asset-list{display:flex;flex-direction:column;gap:6px;}
+  .asset-item{
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    padding:12px;
+    border-radius:12px;
+    cursor:pointer;
+    border:1px solid transparent;
+    transition:background .15s ease, border-color .15s ease;
+  }
+  .asset-item:hover{background:var(--panel-2);}
+  .asset-item.active{background:var(--panel-2);border-color:var(--accent);}
+  .asset-item .name{font-weight:700;font-size:0.95rem;}
+  .asset-item .symbol{font-size:0.72rem;color:var(--text-dim);}
+  .asset-item .price-col{text-align:right;}
+  .asset-item .price{font-weight:700;font-size:0.92rem;}
+  .asset-item .chg{font-size:0.75rem;font-weight:600;}
+  .chg.up{color:var(--green);}
+  .chg.down{color:var(--red);}
+
+  .chart-card{display:flex;flex-direction:column;gap:16px;}
+  .chart-top{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px;}
+  .chart-top .ticker-name{font-size:1.4rem;font-weight:800;}
+  .chart-top .ticker-symbol{color:var(--text-dim);font-size:0.85rem;}
+  .chart-top .price-now{font-size:2rem;font-weight:800;}
+  .chart-top .price-chg{font-size:0.95rem;font-weight:700;}
+
+  svg#chart{width:100%;height:280px;display:block;}
+
+  .trade-panel{display:flex;flex-direction:column;gap:14px;}
+  .seg{
+    display:flex;
+    background:var(--panel-2);
+    border-radius:12px;
+    padding:4px;
+    gap:4px;
+  }
+  .seg button{
+    flex:1;
+    padding:10px;
+    border:none;
+    background:transparent;
+    color:var(--text-dim);
+    border-radius:9px;
+    font-weight:700;
+    cursor:pointer;
+    font-size:0.9rem;
+    transition:all .15s ease;
+  }
+  .seg button.active.long{background:var(--green-soft);color:var(--green);}
+  .seg button.active.short{background:var(--red-soft);color:var(--red);}
+
+  label.field{display:flex;flex-direction:column;gap:6px;font-size:0.8rem;color:var(--text-dim);}
+  input[type=number], select{
+    background:var(--bg-soft);
+    border:1px solid var(--border);
+    color:var(--text);
+    padding:10px 12px;
+    border-radius:10px;
+    font-size:0.95rem;
+    outline:none;
+  }
+  input[type=number]:focus, select:focus{border-color:var(--accent);}
+
+  .lev-row{display:flex;align-items:center;gap:10px;}
+  .lev-row input[type=range]{flex:1;}
+  .lev-badge{
+    background:var(--gold);
+    color:#241a00;
+    font-weight:800;
+    padding:4px 10px;
+    border-radius:8px;
+    font-size:0.85rem;
+    min-width:46px;
+    text-align:center;
+  }
+
+  .info-line{display:flex;justify-content:space-between;font-size:0.85rem;color:var(--text-dim);}
+  .info-line b{color:var(--text);}
+
+  .buy-btn, .sell-btn{
+    padding:14px;
+    border:none;
+    border-radius:12px;
+    font-weight:800;
+    font-size:1rem;
+    cursor:pointer;
+    transition:transform .15s ease;
+  }
+  .buy-btn{background:linear-gradient(135deg,var(--green),#1aa46f);color:#06190f;}
+  .sell-btn{background:linear-gradient(135deg,var(--red),#c93a55);color:#2a0008;}
+  .buy-btn:hover, .sell-btn:hover{transform:translateY(-1px);}
+  .buy-btn:disabled, .sell-btn:disabled{opacity:0.4;cursor:not-allowed;transform:none;}
+
+  .positions-table, .history-table{width:100%;border-collapse:collapse;font-size:0.82rem;}
+  .positions-table th, .history-table th{
+    text-align:left;color:var(--text-dim);font-weight:600;
+    padding:8px 6px;border-bottom:1px solid var(--border);font-size:0.72rem;
+    text-transform:uppercase;
+  }
+  .positions-table td, .history-table td{padding:10px 6px;border-bottom:1px solid var(--border);}
+  .pos-side{font-weight:700;padding:3px 8px;border-radius:6px;font-size:0.72rem;}
+  .pos-side.long{background:var(--green-soft);color:var(--green);}
+  .pos-side.short{background:var(--red-soft);color:var(--red);}
+  .close-btn{
+    background:var(--panel-2);
+    border:1px solid var(--border);
+    color:var(--text);
+    padding:6px 10px;
+    border-radius:8px;
+    cursor:pointer;
+    font-size:0.75rem;
+    font-weight:700;
+  }
+  .close-btn:hover{border-color:var(--accent);}
+  .empty-note{color:var(--text-dim);font-size:0.85rem;padding:20px 0;text-align:center;}
+
+  .full-width-panel{grid-column:1 / -1;}
+
+  .toast{
+    position:fixed;
+    bottom:24px;
+    right:24px;
+    background:var(--panel-2);
+    border:1px solid var(--border);
+    border-left:4px solid var(--accent);
+    padding:14px 18px;
+    border-radius:10px;
+    font-size:0.85rem;
+    box-shadow:0 10px 30px rgba(0,0,0,0.4);
+    z-index:50;
+    max-width:320px;
+    opacity:0;
+    transform:translateY(10px);
+    transition:all .25s ease;
+  }
+  .toast.show{opacity:1;transform:translateY(0);}
+  .toast.win{border-left-color:var(--green);}
+  .toast.lose{border-left-color:var(--red);}
+
+  footer{
+    text-align:center;
+    color:var(--text-dim);
+    font-size:0.78rem;
+    margin-top:30px;
+    padding:0 20px;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand"><span class="dot"></span> TradeSim <span style="color:var(--text-dim);font-weight:400;font-size:0.8rem;">— Trading mit Spielgeld</span></div>
+  <div style="display:flex;align-items:center;gap:14px;">
+    <div class="balance-box">
+      <div>
+        <div class="label">Freies Guthaben</div>
+        <div class="amount" id="balanceDisplay">10.000,00 €</div>
+      </div>
+      <div>
+        <div class="label">Eigenkapital (Equity)</div>
+        <div class="equity" id="equityDisplay">10.000,00 €</div>
+      </div>
+    </div>
+    <button class="reload-btn" id="reloadBtn">💰 Guthaben aufladen (+10.000 €)</button>
+  </div>
+</header>
+
+<div class="layout">
+
+  <div class="panel">
+    <h3>Märkte</h3>
+    <div class="cat-tabs" id="catTabs"></div>
+    <div class="asset-list" id="assetList"></div>
+  </div>
+
+  <div class="panel chart-card">
+    <div class="chart-top">
+      <div>
+        <div class="ticker-name" id="tickerName">Apple Inc.</div>
+        <div class="ticker-symbol" id="tickerSymbol">AAPL · Simulierter Kurs</div>
+      </div>
+      <div style="text-align:right;">
+        <div class="price-now" id="priceNow">0,00 €</div>
+        <div class="price-chg" id="priceChg">+0,00 %</div>
+      </div>
+    </div>
+    <svg id="chart" viewBox="0 0 1000 280" preserveAspectRatio="none"></svg>
+  </div>
+
+  <div class="panel trade-panel">
+    <h3>Position eröffnen</h3>
+    <div class="seg">
+      <button class="active long" id="longBtn">📈 Kaufen (Long)</button>
+      <button class="short" id="shortBtn">📉 Verkaufen (Short)</button>
+    </div>
+    <div id="oppositeNote" style="display:none;font-size:0.78rem;color:var(--gold);background:rgba(255,200,87,0.1);border:1px solid rgba(255,200,87,0.3);border-radius:10px;padding:8px 10px;"></div>
+
+    <label class="field">
+      Einsatz (Margin) in €
+      <input type="number" id="marginInput" value="500" min="1" step="10">
+    </label>
+
+    <label class="field">
+      Hebel
+      <div class="lev-row">
+        <input type="range" id="leverageRange" min="1" max="100" value="5">
+        <div class="lev-badge" id="leverageBadge">5x</div>
+      </div>
+    </label>
+
+    <div class="info-line"><span>Positionsgröße</span><b id="posSize">2.500,00 €</b></div>
+    <div class="info-line"><span>Einstiegskurs</span><b id="entryPriceInfo">0,00 €</b></div>
+    <div class="info-line"><span>Liquidationskurs</span><b id="liqPriceInfo">0,00 €</b></div>
+
+    <button class="buy-btn" id="openLongBtn">Long eröffnen</button>
+    <button class="sell-btn" id="openShortBtn" style="display:none;">Short eröffnen</button>
+  </div>
+
+  <div class="panel full-width-panel">
+    <h3>Offene Positionen</h3>
+    <div id="positionsWrap">
+      <div class="empty-note">Noch keine offenen Positionen — eröffne deine erste Trade oben.</div>
+    </div>
+  </div>
+
+  <div class="panel full-width-panel">
+    <h3>Verlauf</h3>
+    <div id="historyWrap">
+      <div class="empty-note">Noch keine abgeschlossenen Trades.</div>
+    </div>
+  </div>
+
+</div>
+
+<footer>
+  TradeSim ist ein reiner Übungssimulator mit virtuellem Spielgeld und simulierten Kursbewegungen — keine echten Finanzdaten, keine echten Trades, keine Anlageberatung. Beliebig oft kostenlos aufladbar.
+</footer>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* ---------- Markt-Simulation ---------- */
+const ASSETS = [
+  { symbol:"AAPL", name:"Apple Inc.", price:198.40, vol:0.004, cat:"Aktien" },
+  { symbol:"TSLA", name:"Tesla Inc.", price:248.90, vol:0.012, cat:"Aktien" },
+  { symbol:"MSFT", name:"Microsoft Corp.", price:412.30, vol:0.0035, cat:"Aktien" },
+  { symbol:"NVDA", name:"NVIDIA Corp.", price:128.55, vol:0.014, cat:"Aktien" },
+  { symbol:"AMZN", name:"Amazon.com Inc.", price:186.20, vol:0.006, cat:"Aktien" },
+  { symbol:"GOOGL", name:"Alphabet Inc.", price:175.80, vol:0.005, cat:"Aktien" },
+  { symbol:"META", name:"Meta Platforms Inc.", price:521.30, vol:0.007, cat:"Aktien" },
+  { symbol:"NFLX", name:"Netflix Inc.", price:680.40, vol:0.008, cat:"Aktien" },
+  { symbol:"AMD", name:"Advanced Micro Devices", price:158.20, vol:0.013, cat:"Aktien" },
+  { symbol:"DIS", name:"Walt Disney Co.", price:112.60, vol:0.006, cat:"Aktien" },
+  { symbol:"BTC", name:"Bitcoin", price:67250.00, vol:0.018, cat:"Krypto", live:"coingecko", id:"bitcoin" },
+  { symbol:"ETH", name:"Ethereum", price:3480.00, vol:0.02, cat:"Krypto", live:"coingecko", id:"ethereum" },
+  { symbol:"SOL", name:"Solana", price:178.40, vol:0.025, cat:"Krypto", live:"coingecko", id:"solana" },
+  { symbol:"DOGE", name:"Dogecoin", price:0.165, vol:0.03, cat:"Krypto", live:"coingecko", id:"dogecoin" },
+  { symbol:"XRP", name:"Ripple", price:0.62, vol:0.025, cat:"Krypto", live:"coingecko", id:"ripple" },
+  { symbol:"XAU", name:"Gold (pro Feinunze)", price:2658.30, vol:0.0025, cat:"Rohstoffe" },
+  { symbol:"XAG", name:"Silber (pro Feinunze)", price:31.20, vol:0.005, cat:"Rohstoffe" },
+  { symbol:"WTI", name:"Erdöl (WTI Crude)", price:78.50, vol:0.008, cat:"Rohstoffe" },
+  { symbol:"NATGAS", name:"Erdgas (Natural Gas)", price:2.85, vol:0.012, cat:"Rohstoffe" },
+  { symbol:"EURUSD", name:"Euro / US-Dollar", price:1.0820, vol:0.0015, cat:"Forex", live:"fx", base:"EUR", quote:"USD" },
+  { symbol:"GBPUSD", name:"Britisches Pfund / US-Dollar", price:1.2680, vol:0.0018, cat:"Forex", live:"fx", base:"GBP", quote:"USD" },
+  { symbol:"USDJPY", name:"US-Dollar / Japanischer Yen", price:151.40, vol:0.002, cat:"Forex", live:"fx", base:"USD", quote:"JPY" },
+  { symbol:"EURGBP", name:"Euro / Britisches Pfund", price:0.853, vol:0.0012, cat:"Forex", live:"fx", base:"EUR", quote:"GBP" },
+];
+const CATEGORIES = ["Alle","Aktien","Krypto","Rohstoffe","Forex"];
+let activeCategory = "Alle";
+
+ASSETS.forEach(a=>{
+  a.history = Array.from({length:80}, ()=>a.price);
+  a.startPrice = a.price;
+});
+
+let selected = ASSETS[0];
+let side = "long";
+
+/* ---------- State (localStorage) ---------- */
+const STORAGE_KEY = "tradesim_state_v1";
+function loadState(){
+  const raw = localStorage.getItem(STORAGE_KEY);
+  if(raw){
+    try{ return JSON.parse(raw); }catch(e){}
+  }
+  return { balance: 10000, positions: [], history: [] };
+}
+let state = loadState();
+function saveState(){ localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+
+function fmt(n){
+  return n.toLocaleString('de-DE', {minimumFractionDigits:2, maximumFractionDigits:2}) + " €";
+}
+function fmtPlain(n){
+  const decimals = Math.abs(n) < 10 ? 4 : 2;
+  return n.toLocaleString('de-DE', {minimumFractionDigits:decimals, maximumFractionDigits:decimals});
+}
+
+/* ---------- Live-Kurs-Abfrage (Krypto via CoinGecko, Forex via Frankfurter) ---------- */
+let liveOk = { coingecko:false, fx:false };
+
+async function fetchLiveCrypto(){
+  const cryptoAssets = ASSETS.filter(a=>a.live==="coingecko");
+  if(cryptoAssets.length === 0) return;
+  try{
+    const ids = cryptoAssets.map(a=>a.id).join(',');
+    const res = await fetch(`https://api.coingecko.com/api/v3/simple/price?ids=${ids}&vs_currencies=usd`);
+    if(!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
+    cryptoAssets.forEach(a=>{
+      const p = data[a.id] && data[a.id].usd;
+      if(typeof p === "number" && p > 0) a.price = p;
+    });
+    liveOk.coingecko = true;
+  }catch(e){
+    liveOk.coingecko = false;
+  }
+}
+
+async function fetchLiveForex(){
+  const fxAssets = ASSETS.filter(a=>a.live==="fx");
+  if(fxAssets.length === 0) return;
+  try{
+    const bases = [...new Set(fxAssets.map(a=>a.base))];
+    for(const base of bases){
+      const symbols = fxAssets.filter(a=>a.base===base).map(a=>a.quote).join(',');
+      const res = await fetch(`https://api.frankfurter.app/latest?from=${base}&to=${symbols}`);
+      if(!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      fxAssets.filter(a=>a.base===base).forEach(a=>{
+        const p = data.rates && data.rates[a.quote];
+        if(typeof p === "number" && p > 0) a.price = p;
+      });
+    }
+    liveOk.fx = true;
+  }catch(e){
+    liveOk.fx = false;
+  }
+}
+
+function refreshLivePrices(){
+  fetchLiveCrypto();
+  fetchLiveForex();
+}
+refreshLivePrices();
+setInterval(refreshLivePrices, 25000);
+
+/* ---------- Kerzen (Candlestick) Aggregation ---------- */
+const TICKS_PER_CANDLE = 4;
+ASSETS.forEach(a=>{
+  a.candles = [];
+  a.currentCandle = { o:a.price, h:a.price, l:a.price, c:a.price };
+  a.candleTickCount = 0;
+});
+
+function updateCandle(a){
+  const cc = a.currentCandle;
+  cc.h = Math.max(cc.h, a.price);
+  cc.l = Math.min(cc.l, a.price);
+  cc.c = a.price;
+  a.candleTickCount++;
+  if(a.candleTickCount >= TICKS_PER_CANDLE){
+    a.candles.push(cc);
+    if(a.candles.length > 60) a.candles.shift();
+    a.currentCandle = { o:a.price, h:a.price, l:a.price, c:a.price };
+    a.candleTickCount = 0;
+  }
+}
+
+/* ---------- Price simulation tick ---------- */
+function tick(){
+  ASSETS.forEach(a=>{
+    // Live-Assets bekommen nur ein kleines "Zappeln" zwischen den echten Live-Updates,
+    // simulierte Assets (Aktien, Rohstoffe ohne Live-Quelle) laufen per Zufallsbewegung.
+    const microVol = a.live ? a.vol * 0.15 : a.vol;
+    const drift = (Math.random()-0.5) * microVol;
+    a.price = Math.max(0.0001, a.price * (1 + drift));
+    a.history.push(a.price);
+    if(a.history.length > 120) a.history.shift();
+    updateCandle(a);
+  });
+  checkLiquidations();
+  renderAssetList();
+  renderChart();
+  renderTradePanel();
+  renderPositions();
+  renderHeader();
+}
+setInterval(tick, 1000);
+
+/* ---------- Liquidation check ---------- */
+function checkLiquidations(){
+  state.positions.forEach(p=>{
+    const asset = ASSETS.find(a=>a.symbol===p.symbol);
+    if(!asset) return;
+    const cur = asset.price;
+    const liquidated = p.side === "long" ? cur <= p.liqPrice : cur >= p.liqPrice;
+    if(liquidated){
+      closePosition(p.id, true);
+    }
+  });
+}
+
+/* ---------- Equity calculation ---------- */
+function calcPnL(p, currentPrice){
+  const qty = p.size / p.entryPrice;
+  if(p.side === "long") return (currentPrice - p.entryPrice) * qty;
+  return (p.entryPrice - currentPrice) * qty;
+}
+function totalEquity(){
+  let eq = state.balance;
+  state.positions.forEach(p=>{
+    const asset = ASSETS.find(a=>a.symbol===p.symbol);
+    if(asset) eq += calcPnL(p, asset.price);
+  });
+  return eq;
+}
+
+/* ---------- Rendering ---------- */
+function renderHeader(){
+  document.getElementById('balanceDisplay').textContent = fmt(state.balance);
+  document.getElementById('equityDisplay').textContent = "Equity: " + fmt(totalEquity());
+}
+
+function renderCatTabs(){
+  const wrap = document.getElementById('catTabs');
+  wrap.innerHTML = CATEGORIES.map(c=>`<button class="${c===activeCategory?'active':''}" data-cat="${c}">${c}</button>`).join('');
+  wrap.querySelectorAll('button').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      activeCategory = btn.dataset.cat;
+      if(!visibleAssets().find(a=>a.symbol===selected.symbol)){
+        selected = visibleAssets()[0] || ASSETS[0];
+      }
+      renderAll();
+    });
+  });
+}
+function visibleAssets(){
+  return activeCategory === "Alle" ? ASSETS : ASSETS.filter(a=>a.cat===activeCategory);
+}
+
+function renderAssetList(){
+  renderCatTabs();
+  const wrap = document.getElementById('assetList');
+  wrap.innerHTML = visibleAssets().map(a=>{
+    const chg = ((a.price - a.startPrice)/a.startPrice*100);
+    const up = chg >= 0;
+    return `
+    <div class="asset-item ${a.symbol===selected.symbol?'active':''}" data-symbol="${a.symbol}">
+      <div>
+        <div class="name">${a.symbol}</div>
+        <div class="symbol">${a.name}</div>
+      </div>
+      <div class="price-col">
+        <div class="price">${fmtPlain(a.price)}</div>
+        <div class="chg ${up?'up':'down'}">${up?'+':''}${chg.toFixed(2)}%</div>
+      </div>
+    </div>`;
+  }).join('');
+  wrap.querySelectorAll('.asset-item').forEach(el=>{
+    el.addEventListener('click', ()=>{
+      selected = ASSETS.find(a=>a.symbol===el.dataset.symbol);
+      renderAll();
+    });
+  });
+}
+
+function renderChart(){
+  const svg = document.getElementById('chart');
+
+  document.getElementById('tickerName').textContent = selected.name;
+  const isLive = selected.live && liveOk[selected.live];
+  document.getElementById('tickerSymbol').textContent = selected.symbol + (isLive ? " · 🟢 Live-Kurs" : " · Simulierter Kurs");
+  document.getElementById('priceNow').textContent = fmt(selected.price);
+  const chgPct = ((selected.price - selected.startPrice)/selected.startPrice*100);
+  const chgEl = document.getElementById('priceChg');
+  chgEl.textContent = (chgPct>=0?'+':'') + chgPct.toFixed(2) + "% seit Sitzungsstart";
+  chgEl.style.color = chgPct>=0 ? "var(--green)" : "var(--red)";
+
+  // Alle abgeschlossenen Kerzen + die aktuell entstehende Kerze als Vorschau
+  const candles = [...selected.candles, selected.currentCandle];
+  const allValues = candles.flatMap(c=>[c.o,c.h,c.l,c.c]);
+  const min = Math.min(...allValues), max = Math.max(...allValues);
+  const range = (max-min) || 1;
+
+  const w = 1000, h = 280, padTop = 14, padBottom = 14;
+  const innerH = h - padTop - padBottom;
+  const slot = w / candles.length;
+  const bodyWidth = Math.max(2, slot * 0.55);
+
+  const yOf = v => padTop + innerH - ((v-min)/range) * innerH;
+
+  const rects = candles.map((c,i)=>{
+    const cx = i*slot + slot/2;
+    const up = c.c >= c.o;
+    const color = up ? "#26d690" : "#ff5470";
+    const yOpen = yOf(c.o), yClose = yOf(c.c), yHigh = yOf(c.h), yLow = yOf(c.l);
+    const bodyTop = Math.min(yOpen, yClose);
+    const bodyHeight = Math.max(1.5, Math.abs(yClose - yOpen));
+    return `
+      <line x1="${cx}" y1="${yHigh}" x2="${cx}" y2="${yLow}" stroke="${color}" stroke-width="1.5"/>
+      <rect x="${cx - bodyWidth/2}" y="${bodyTop}" width="${bodyWidth}" height="${bodyHeight}" fill="${color}"/>
+    `;
+  }).join('');
+
+  svg.innerHTML = rects;
+}
+
+function renderTradePanel(){
+  const margin = parseFloat(document.getElementById('marginInput').value) || 0;
+  const lev = parseInt(document.getElementById('leverageRange').value);
+  document.getElementById('leverageBadge').textContent = lev + "x";
+  const size = margin * lev;
+  document.getElementById('posSize').textContent = fmt(size);
+  document.getElementById('entryPriceInfo').textContent = fmt(selected.price);
+
+  let liq;
+  if(side === "long"){
+    liq = selected.price * (1 - 1/lev);
+  } else {
+    liq = selected.price * (1 + 1/lev);
+  }
+  document.getElementById('liqPriceInfo').textContent = fmt(liq);
+
+  const opposite = side === "long" ? "short" : "long";
+  const oppositePos = state.positions.find(p=>p.symbol===selected.symbol && p.side===opposite);
+  const noteEl = document.getElementById('oppositeNote');
+  const openLongBtn = document.getElementById('openLongBtn');
+  const openShortBtn = document.getElementById('openShortBtn');
+
+  if(oppositePos){
+    noteEl.style.display = "block";
+    noteEl.textContent = `⚠️ Du hast bereits eine offene ${opposite === 'long' ? 'Long' : 'Short'}-Position auf ${selected.symbol}. Klick auf "${side === 'long' ? 'Kaufen' : 'Verkaufen'}" schließt diese und realisiert deinen Gewinn/Verlust.`;
+    openLongBtn.textContent = side === 'long' ? "Short-Position schließen" : "Long eröffnen";
+    openShortBtn.textContent = side === 'short' ? "Long-Position schließen" : "Short eröffnen";
+    openLongBtn.disabled = false;
+    openShortBtn.disabled = false;
+  } else {
+    noteEl.style.display = "none";
+    openLongBtn.textContent = "Long eröffnen";
+    openShortBtn.textContent = "Short eröffnen";
+    const canAfford = margin > 0 && margin <= state.balance;
+    openLongBtn.disabled = !canAfford;
+    openShortBtn.disabled = !canAfford;
+  }
+}
+
+function renderPositions(){
+  const wrap = document.getElementById('positionsWrap');
+  if(state.positions.length === 0){
+    wrap.innerHTML = `<div class="empty-note">Noch keine offenen Positionen — eröffne deine erste Trade oben.</div>`;
+    return;
+  }
+  wrap.innerHTML = `
+    <table class="positions-table">
+      <tr>
+        <th>Symbol</th><th>Seite</th><th>Hebel</th><th>Margin</th><th>Größe</th>
+        <th>Einstieg</th><th>Aktuell</th><th>Liquidation</th><th>PnL</th><th></th>
+      </tr>
+      ${state.positions.map(p=>{
+        const asset = ASSETS.find(a=>a.symbol===p.symbol);
+        const cur = asset ? asset.price : p.entryPrice;
+        const pnl = calcPnL(p, cur);
+        const pnlColor = pnl >= 0 ? "var(--green)" : "var(--red)";
+        return `
+        <tr>
+          <td><b>${p.symbol}</b></td>
+          <td><span class="pos-side ${p.side}">${p.side === 'long' ? 'LONG' : 'SHORT'}</span></td>
+          <td>${p.leverage}x</td>
+          <td>${fmt(p.margin)}</td>
+          <td>${fmt(p.size)}</td>
+          <td>${fmtPlain(p.entryPrice)}</td>
+          <td>${fmtPlain(cur)}</td>
+          <td>${fmtPlain(p.liqPrice)}</td>
+          <td style="color:${pnlColor};font-weight:700;">${pnl>=0?'+':''}${fmt(pnl)}</td>
+          <td><button class="close-btn" data-id="${p.id}">Schließen</button></td>
+        </tr>`;
+      }).join('')}
+    </table>
+  `;
+  wrap.querySelectorAll('.close-btn').forEach(btn=>{
+    btn.addEventListener('click', ()=>closePosition(btn.dataset.id, false));
+  });
+}
+
+function renderHistory(){
+  const wrap = document.getElementById('historyWrap');
+  if(state.history.length === 0){
+    wrap.innerHTML = `<div class="empty-note">Noch keine abgeschlossenen Trades.</div>`;
+    return;
+  }
+  wrap.innerHTML = `
+    <table class="history-table">
+      <tr><th>Symbol</th><th>Seite</th><th>Hebel</th><th>Einstieg</th><th>Ausstieg</th><th>Ergebnis</th><th>Zeit</th></tr>
+      ${state.history.slice().reverse().map(h=>{
+        const color = h.pnl >= 0 ? "var(--green)" : "var(--red)";
+        return `
+        <tr>
+          <td><b>${h.symbol}</b></td>
+          <td><span class="pos-side ${h.side}">${h.side === 'long' ? 'LONG' : 'SHORT'}</span></td>
+          <td>${h.leverage}x</td>
+          <td>${fmtPlain(h.entryPrice)}</td>
+          <td>${fmtPlain(h.exitPrice)}</td>
+          <td style="color:${color};font-weight:700;">${h.pnl>=0?'+':''}${fmt(h.pnl)} ${h.liquidated ? ' (liquidiert ⚠️)' : ''}</td>
+          <td style="color:var(--text-dim);font-size:0.78rem;">${h.time}</td>
+        </tr>`;
+      }).join('')}
+    </table>
+  `;
+}
+
+function renderAll(){
+  renderHeader();
+  renderAssetList();
+  renderChart();
+  renderTradePanel();
+  renderPositions();
+  renderHistory();
+}
+
+/* ---------- Actions ---------- */
+function showToast(msg, type){
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = "toast show " + (type||"");
+  setTimeout(()=>{ t.className = "toast " + (type||""); }, 3500);
+}
+
+function openPosition(positionSide){
+  // Wenn bereits eine Gegenposition auf diesem Symbol offen ist, wird sie geschlossen
+  // (Buy schließt eine offene Short-Position, Sell schließt eine offene Long-Position)
+  // statt einfach eine zweite, entgegengesetzte Position daneben zu eröffnen.
+  const opposite = positionSide === "long" ? "short" : "long";
+  const oppositePos = state.positions.find(p=>p.symbol===selected.symbol && p.side===opposite);
+  if(oppositePos){
+    closePosition(oppositePos.id, false);
+    return;
+  }
+
+  const margin = parseFloat(document.getElementById('marginInput').value) || 0;
+  const lev = parseInt(document.getElementById('leverageRange').value);
+  if(margin <= 0 || margin > state.balance){
+    showToast("Nicht genug Guthaben für diesen Einsatz.", "lose");
+    return;
+  }
+  const size = margin * lev;
+  const entryPrice = selected.price;
+  const liqPrice = positionSide === "long" ? entryPrice * (1 - 1/lev) : entryPrice * (1 + 1/lev);
+
+  state.balance -= margin;
+  state.positions.push({
+    id: Date.now() + "_" + Math.random().toString(36).slice(2,7),
+    symbol: selected.symbol,
+    side: positionSide,
+    margin, leverage: lev, size,
+    entryPrice, liqPrice
+  });
+  saveState();
+  renderAll();
+  showToast(`${positionSide === 'long' ? 'Long' : 'Short'}-Position auf ${selected.symbol} eröffnet mit ${lev}x Hebel.`);
+}
+
+function closePosition(id, liquidated){
+  const idx = state.positions.findIndex(p=>p.id===id);
+  if(idx === -1) return;
+  const p = state.positions[idx];
+  const asset = ASSETS.find(a=>a.symbol===p.symbol);
+  const exitPrice = asset ? asset.price : p.entryPrice;
+  let pnl = calcPnL(p, exitPrice);
+  if(liquidated) pnl = -p.margin;
+
+  state.balance += p.margin + pnl;
+  if(state.balance < 0) state.balance = 0;
+
+  state.history.push({
+    symbol: p.symbol, side: p.side, leverage: p.leverage,
+    entryPrice: p.entryPrice, exitPrice, pnl, liquidated,
+    time: new Date().toLocaleString('de-DE')
+  });
+  state.positions.splice(idx,1);
+  saveState();
+  renderAll();
+
+  if(liquidated){
+    showToast(`⚠️ Position auf ${p.symbol} wurde liquidiert! Einsatz verloren.`, "lose");
+  } else {
+    showToast(`Position auf ${p.symbol} geschlossen: ${pnl>=0?'+':''}${fmt(pnl)}`, pnl>=0 ? "win" : "lose");
+  }
+}
+
+/* ---------- Event listeners ---------- */
+document.getElementById('reloadBtn').addEventListener('click', ()=>{
+  state.balance += 10000;
+  saveState();
+  renderAll();
+  showToast("💰 10.000 € virtuelles Guthaben gutgeschrieben.", "win");
+});
+
+document.getElementById('longBtn').addEventListener('click', ()=>{
+  side = "long";
+  document.getElementById('longBtn').classList.add('active');
+  document.getElementById('shortBtn').classList.remove('active');
+  document.getElementById('openLongBtn').style.display = "block";
+  document.getElementById('openShortBtn').style.display = "none";
+  renderTradePanel();
+});
+document.getElementById('shortBtn').addEventListener('click', ()=>{
+  side = "short";
+  document.getElementById('shortBtn').classList.add('active');
+  document.getElementById('longBtn').classList.remove('active');
+  document.getElementById('openShortBtn').style.display = "block";
+  document.getElementById('openLongBtn').style.display = "none";
+  renderTradePanel();
+});
+
+document.getElementById('marginInput').addEventListener('input', renderTradePanel);
+document.getElementById('leverageRange').addEventListener('input', renderTradePanel);
+
+document.getElementById('openLongBtn').addEventListener('click', ()=>openPosition('long'));
+document.getElementById('openShortBtn').addEventListener('click', ()=>openPosition('short'));
+
+/* ---------- Init ---------- */
+renderAll();
+</script>
+
+</body>
+</html>
