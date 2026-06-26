@@ -149,7 +149,61 @@
   .chart-top .price-now{font-size:2rem;font-weight:800;}
   .chart-top .price-chg{font-size:0.95rem;font-weight:700;}
 
-  svg#chart{width:100%;height:280px;display:block;}
+  .search-input{
+    width:100%;
+    background:var(--bg-soft);
+    border:1px solid var(--border);
+    color:var(--text);
+    padding:9px 12px;
+    border-radius:10px;
+    font-size:0.85rem;
+    margin-bottom:12px;
+    outline:none;
+  }
+  .search-input:focus{border-color:var(--accent);}
+
+  .tf-tabs{display:flex;gap:6px;flex-wrap:wrap;}
+  .tf-tabs button{
+    background:var(--panel-2);
+    border:1px solid var(--border);
+    color:var(--text-dim);
+    padding:6px 14px;
+    border-radius:8px;
+    font-size:0.78rem;
+    font-weight:700;
+    cursor:pointer;
+  }
+  .tf-tabs button.active{background:var(--accent);color:#fff;border-color:var(--accent);}
+
+  .chart-wrap{position:relative;}
+  svg#chart{width:100%;height:320px;display:block;cursor:crosshair;}
+  .chart-tooltip{
+    position:absolute;
+    top:8px;
+    left:8px;
+    background:rgba(20,27,39,0.95);
+    border:1px solid var(--border);
+    border-radius:10px;
+    padding:8px 12px;
+    font-size:0.78rem;
+    line-height:1.5;
+    pointer-events:none;
+    display:none;
+    z-index:5;
+    white-space:nowrap;
+  }
+  .chart-tooltip b{color:var(--text);}
+  .chart-loading{
+    position:absolute;
+    inset:0;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    color:var(--text-dim);
+    font-size:0.9rem;
+    background:rgba(11,15,23,0.4);
+    border-radius:12px;
+  }
 
   .trade-panel{display:flex;flex-direction:column;gap:14px;}
   .seg{
@@ -294,6 +348,7 @@
 
   <div class="panel">
     <h3>Märkte</h3>
+    <input type="text" id="searchInput" class="search-input" placeholder="🔍 Markt suchen…">
     <div class="cat-tabs" id="catTabs"></div>
     <div class="asset-list" id="assetList"></div>
   </div>
@@ -309,7 +364,12 @@
         <div class="price-chg" id="priceChg">+0,00 %</div>
       </div>
     </div>
-    <svg id="chart" viewBox="0 0 1000 280" preserveAspectRatio="none"></svg>
+    <div class="tf-tabs" id="tfTabs"></div>
+    <div class="chart-wrap">
+      <svg id="chart" viewBox="0 0 1000 320" preserveAspectRatio="none"></svg>
+      <div class="chart-tooltip" id="chartTooltip"></div>
+      <div class="chart-loading" id="chartLoading" style="display:none;">Lade Kursdaten…</div>
+    </div>
   </div>
 
   <div class="panel trade-panel">
@@ -470,11 +530,132 @@ function refreshLivePrices(){
 refreshLivePrices();
 setInterval(refreshLivePrices, 25000);
 
+/* ---------- Zeiträume / Historische Kurse ---------- */
+const TIMEFRAMES = [
+  { key:"live", label:"Live" },
+  { key:"7d", label:"7T", days:7 },
+  { key:"1m", label:"1M", days:30 },
+  { key:"6m", label:"6M", days:182 },
+  { key:"1y", label:"1J", days:365 },
+  { key:"5y", label:"5J", days:1825 },
+];
+let activeTimeframe = "live";
+const historicalCache = {}; // "SYMBOL_tf" -> array of {t,o,h,l,c}
+const historicalLoading = {};
+
+// Einfacher seeded Zufallszahlengenerator, damit simulierte Historie pro Asset/Zeitraum
+// immer gleich aussieht (nicht bei jedem Aufruf neu gewürfelt wird).
+function seededRandom(seed){
+  let s = seed % 2147483647;
+  if(s <= 0) s += 2147483646;
+  return function(){
+    s = (s * 16807) % 2147483647;
+    return (s - 1) / 2147483646;
+  };
+}
+function hashSeed(str){
+  let h = 0;
+  for(let i=0;i<str.length;i++){ h = (h*31 + str.charCodeAt(i)) | 0; }
+  return Math.abs(h) || 1;
+}
+
+function bucketPricePointsToCandles(points, bucketSize){
+  // points: [[timestamp, price], ...] zeitlich sortiert
+  const candles = [];
+  for(let i=0;i<points.length;i+=bucketSize){
+    const slice = points.slice(i, i+bucketSize);
+    if(slice.length === 0) continue;
+    const o = slice[0][1];
+    const c = slice[slice.length-1][1];
+    const h = Math.max(...slice.map(p=>p[1]));
+    const l = Math.min(...slice.map(p=>p[1]));
+    candles.push({ t: slice[0][0], o, h, l, c });
+  }
+  return candles;
+}
+
+async function fetchCryptoHistory(asset, days){
+  const res = await fetch(`https://api.coingecko.com/api/v3/coins/${asset.id}/market_chart?vs_currency=usd&days=${days}`);
+  if(!res.ok) throw new Error("HTTP " + res.status);
+  const data = await res.json();
+  const points = data.prices; // [[ts, price], ...]
+  const bucketSize = Math.max(1, Math.ceil(points.length / 60));
+  return bucketPricePointsToCandles(points, bucketSize);
+}
+
+async function fetchForexHistory(asset, days){
+  const end = new Date();
+  const start = new Date(end.getTime() - days*24*3600*1000);
+  const fmtDate = d => d.toISOString().slice(0,10);
+  const res = await fetch(`https://api.frankfurter.app/${fmtDate(start)}..${fmtDate(end)}?from=${asset.base}&to=${asset.quote}`);
+  if(!res.ok) throw new Error("HTTP " + res.status);
+  const data = await res.json();
+  const points = Object.keys(data.rates).sort().map(date=>[new Date(date).getTime(), data.rates[date][asset.quote]]);
+  const bucketSize = Math.max(1, Math.ceil(points.length / 60));
+  return bucketPricePointsToCandles(points, bucketSize);
+}
+
+function generateSyntheticHistory(asset, days, tfKey){
+  const rand = seededRandom(hashSeed(asset.symbol + "_" + tfKey));
+  const numCandles = 60;
+  const msPerCandle = (days*24*3600*1000) / numCandles;
+  const now = Date.now();
+  // Random Walk, der am aktuellen Kurs endet, damit der Chart nahtlos in den Live-Kurs übergeht.
+  const volPerCandle = asset.vol * Math.sqrt(Math.max(1, days/numCandles*4));
+  let walk = [];
+  let p = asset.price;
+  for(let i=numCandles;i>=0;i--){
+    walk.unshift(p);
+    const drift = (rand()-0.5) * Math.min(0.25, volPerCandle);
+    p = p / (1+drift);
+  }
+  const candles = [];
+  for(let i=0;i<numCandles;i++){
+    const o = walk[i], c = walk[i+1];
+    const wiggle = Math.abs(o-c) * 0.6 + o*0.002;
+    candles.push({
+      t: now - (numCandles-i)*msPerCandle,
+      o, c,
+      h: Math.max(o,c) + rand()*wiggle,
+      l: Math.min(o,c) - rand()*wiggle,
+    });
+  }
+  candles[candles.length-1].c = asset.price;
+  return candles;
+}
+
+async function loadHistorical(asset, tfKey){
+  const cacheKey = asset.symbol + "_" + tfKey;
+  if(historicalCache[cacheKey]) return historicalCache[cacheKey];
+  if(historicalLoading[cacheKey]) return null;
+  historicalLoading[cacheKey] = true;
+  const tf = TIMEFRAMES.find(t=>t.key===tfKey);
+  try{
+    let candles;
+    if(asset.live === "coingecko"){
+      candles = await fetchCryptoHistory(asset, tf.days);
+    } else if(asset.live === "fx"){
+      candles = await fetchForexHistory(asset, tf.days);
+    } else {
+      candles = generateSyntheticHistory(asset, tf.days, tfKey);
+    }
+    historicalCache[cacheKey] = candles;
+    return candles;
+  }catch(e){
+    // Fällt zurück auf simulierte Historie, falls die echte API mal nicht erreichbar ist.
+    const candles = generateSyntheticHistory(asset, tf.days, tfKey);
+    historicalCache[cacheKey] = candles;
+    return candles;
+  }finally{
+    historicalLoading[cacheKey] = false;
+  }
+}
+
 /* ---------- Kerzen (Candlestick) Aggregation ---------- */
 const TICKS_PER_CANDLE = 4;
 ASSETS.forEach(a=>{
   a.candles = [];
-  a.currentCandle = { o:a.price, h:a.price, l:a.price, c:a.price };
+  a.currentCandle = { t:Date.now(), o:a.price, h:a.price, l:a.price, c:a.price };
   a.candleTickCount = 0;
 });
 
@@ -487,7 +668,7 @@ function updateCandle(a){
   if(a.candleTickCount >= TICKS_PER_CANDLE){
     a.candles.push(cc);
     if(a.candles.length > 60) a.candles.shift();
-    a.currentCandle = { o:a.price, h:a.price, l:a.price, c:a.price };
+    a.currentCandle = { t:Date.now(), o:a.price, h:a.price, l:a.price, c:a.price };
     a.candleTickCount = 0;
   }
 }
@@ -556,18 +737,29 @@ function renderCatTabs(){
       if(!visibleAssets().find(a=>a.symbol===selected.symbol)){
         selected = visibleAssets()[0] || ASSETS[0];
       }
-      renderAll();
+      onSelectionChanged();
     });
   });
 }
+let searchQuery = "";
 function visibleAssets(){
-  return activeCategory === "Alle" ? ASSETS : ASSETS.filter(a=>a.cat===activeCategory);
+  let list = activeCategory === "Alle" ? ASSETS : ASSETS.filter(a=>a.cat===activeCategory);
+  if(searchQuery.trim()){
+    const q = searchQuery.trim().toLowerCase();
+    list = list.filter(a=>a.symbol.toLowerCase().includes(q) || a.name.toLowerCase().includes(q));
+  }
+  return list;
 }
 
 function renderAssetList(){
   renderCatTabs();
   const wrap = document.getElementById('assetList');
-  wrap.innerHTML = visibleAssets().map(a=>{
+  const list = visibleAssets();
+  if(list.length === 0){
+    wrap.innerHTML = `<div class="empty-note">Kein Markt gefunden.</div>`;
+    return;
+  }
+  wrap.innerHTML = list.map(a=>{
     const chg = ((a.price - a.startPrice)/a.startPrice*100);
     const up = chg >= 0;
     return `
@@ -585,35 +777,87 @@ function renderAssetList(){
   wrap.querySelectorAll('.asset-item').forEach(el=>{
     el.addEventListener('click', ()=>{
       selected = ASSETS.find(a=>a.symbol===el.dataset.symbol);
-      renderAll();
+      onSelectionChanged();
     });
   });
 }
+
+function renderTfTabs(){
+  const wrap = document.getElementById('tfTabs');
+  wrap.innerHTML = TIMEFRAMES.map(tf=>`<button class="${tf.key===activeTimeframe?'active':''}" data-tf="${tf.key}">${tf.label}</button>`).join('');
+  wrap.querySelectorAll('button').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      activeTimeframe = btn.dataset.tf;
+      onSelectionChanged();
+    });
+  });
+}
+
+function onSelectionChanged(){
+  renderAll();
+  if(activeTimeframe !== "live"){
+    const cacheKey = selected.symbol + "_" + activeTimeframe;
+    if(!historicalCache[cacheKey]){
+      document.getElementById('chartLoading').style.display = "flex";
+      loadHistorical(selected, activeTimeframe).then(()=>{
+        document.getElementById('chartLoading').style.display = "none";
+        renderChart();
+      });
+    }
+  }
+}
+
+let currentChartCandles = [];
 
 function renderChart(){
   const svg = document.getElementById('chart');
 
   document.getElementById('tickerName').textContent = selected.name;
   const isLive = selected.live && liveOk[selected.live];
-  document.getElementById('tickerSymbol').textContent = selected.symbol + (isLive ? " · 🟢 Live-Kurs" : " · Simulierter Kurs");
+  const sourceLabel = activeTimeframe === "live"
+    ? (isLive ? " · 🟢 Live-Kurs" : " · Simulierter Kurs")
+    : (isLive ? " · 🟢 Echte Historie" : " · Simulierte Historie");
+  document.getElementById('tickerSymbol').textContent = selected.symbol + sourceLabel;
   document.getElementById('priceNow').textContent = fmt(selected.price);
   const chgPct = ((selected.price - selected.startPrice)/selected.startPrice*100);
   const chgEl = document.getElementById('priceChg');
   chgEl.textContent = (chgPct>=0?'+':'') + chgPct.toFixed(2) + "% seit Sitzungsstart";
   chgEl.style.color = chgPct>=0 ? "var(--green)" : "var(--red)";
 
-  // Alle abgeschlossenen Kerzen + die aktuell entstehende Kerze als Vorschau
-  const candles = [...selected.candles, selected.currentCandle];
+  let candles;
+  if(activeTimeframe === "live"){
+    candles = [...selected.candles, selected.currentCandle];
+  } else {
+    const cacheKey = selected.symbol + "_" + activeTimeframe;
+    candles = historicalCache[cacheKey];
+    if(!candles || candles.length === 0){
+      svg.innerHTML = "";
+      return;
+    }
+  }
+  currentChartCandles = candles;
+
   const allValues = candles.flatMap(c=>[c.o,c.h,c.l,c.c]);
   const min = Math.min(...allValues), max = Math.max(...allValues);
   const range = (max-min) || 1;
 
-  const w = 1000, h = 280, padTop = 14, padBottom = 14;
+  const w = 1000, h = 320, padTop = 16, padBottom = 16, padRight = 70;
   const innerH = h - padTop - padBottom;
-  const slot = w / candles.length;
-  const bodyWidth = Math.max(2, slot * 0.55);
+  const innerW = w - padRight;
+  const slot = innerW / candles.length;
+  const bodyWidth = Math.max(2, slot * 0.6);
 
   const yOf = v => padTop + innerH - ((v-min)/range) * innerH;
+
+  // Gitternetz + Preisachse (4 horizontale Linien)
+  const gridLines = [];
+  const priceLabels = [];
+  for(let i=0;i<=4;i++){
+    const v = min + (range * i/4);
+    const y = yOf(v);
+    gridLines.push(`<line x1="0" y1="${y}" x2="${innerW}" y2="${y}" stroke="#243044" stroke-width="1" stroke-dasharray="4,4"/>`);
+    priceLabels.push(`<text x="${innerW+10}" y="${y+4}" fill="#8ba0b8" font-size="11">${fmtPlain(v)}</text>`);
+  }
 
   const rects = candles.map((c,i)=>{
     const cx = i*slot + slot/2;
@@ -623,12 +867,53 @@ function renderChart(){
     const bodyTop = Math.min(yOpen, yClose);
     const bodyHeight = Math.max(1.5, Math.abs(yClose - yOpen));
     return `
-      <line x1="${cx}" y1="${yHigh}" x2="${cx}" y2="${yLow}" stroke="${color}" stroke-width="1.5"/>
+      <line x1="${cx}" y1="${yHigh}" x2="${cx}" y2="${yLow}" stroke="${color}" stroke-width="1.3"/>
       <rect x="${cx - bodyWidth/2}" y="${bodyTop}" width="${bodyWidth}" height="${bodyHeight}" fill="${color}"/>
     `;
   }).join('');
 
-  svg.innerHTML = rects;
+  svg.innerHTML = `
+    <g>${gridLines.join('')}</g>
+    ${rects}
+    <g>${priceLabels.join('')}</g>
+    <line id="crosshairV" x1="0" y1="0" x2="0" y2="${h}" stroke="#5b8cff" stroke-width="1" stroke-dasharray="3,3" style="display:none"/>
+  `;
+
+  svg.dataset.slot = slot;
+  svg.dataset.innerW = innerW;
+  svg.dataset.candleCount = candles.length;
+}
+
+function setupChartCrosshair(){
+  const svg = document.getElementById('chart');
+  const tooltip = document.getElementById('chartTooltip');
+  svg.addEventListener('mousemove', (e)=>{
+    if(!currentChartCandles.length) return;
+    const rect = svg.getBoundingClientRect();
+    const xRatio = (e.clientX - rect.left) / rect.width;
+    const slot = svg.dataset.innerW / currentChartCandles.length;
+    const idx = Math.min(currentChartCandles.length-1, Math.max(0, Math.floor((xRatio * 1000) / slot)));
+    const c = currentChartCandles[idx];
+    if(!c) return;
+    const crosshair = document.getElementById('crosshairV');
+    if(crosshair){
+      crosshair.style.display = "block";
+      const cx = idx*slot + slot/2;
+      crosshair.setAttribute('x1', cx); crosshair.setAttribute('x2', cx);
+    }
+    const dateStr = c.t ? new Date(c.t).toLocaleString('de-DE', {day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'}) : '';
+    tooltip.style.display = "block";
+    tooltip.innerHTML = `
+      ${dateStr ? `<div>${dateStr}</div>` : ''}
+      <div>O: <b>${fmtPlain(c.o)}</b> &nbsp; H: <b>${fmtPlain(c.h)}</b></div>
+      <div>L: <b>${fmtPlain(c.l)}</b> &nbsp; C: <b>${fmtPlain(c.c)}</b></div>
+    `;
+  });
+  svg.addEventListener('mouseleave', ()=>{
+    tooltip.style.display = "none";
+    const crosshair = document.getElementById('crosshairV');
+    if(crosshair) crosshair.style.display = "none";
+  });
 }
 
 function renderTradePanel(){
@@ -737,6 +1022,7 @@ function renderHistory(){
 function renderAll(){
   renderHeader();
   renderAssetList();
+  renderTfTabs();
   renderChart();
   renderTradePanel();
   renderPositions();
@@ -844,7 +1130,13 @@ document.getElementById('leverageRange').addEventListener('input', renderTradePa
 document.getElementById('openLongBtn').addEventListener('click', ()=>openPosition('long'));
 document.getElementById('openShortBtn').addEventListener('click', ()=>openPosition('short'));
 
+document.getElementById('searchInput').addEventListener('input', (e)=>{
+  searchQuery = e.target.value;
+  renderAssetList();
+});
+
 /* ---------- Init ---------- */
+setupChartCrosshair();
 renderAll();
 </script>
 
